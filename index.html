@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="browsermode" content="application">
+  <meta name="x5-orientation" content="portrait">
+  <meta name="x5-fullscreen" content="true">
+  <meta name="x5-page-mode" content="app">
+  <title>✨ 烟花盛典 ✨</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      touch-action: none;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    body {
+      background: #000;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+    }
+
+    #canvas {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .title {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      z-index: 10;
+      pointer-events: none;
+      opacity: 1;
+      transition: opacity 0.8s ease-out;
+    }
+
+    .title.fade-out {
+      opacity: 0;
+    }
+
+    .title h1 {
+      font-size: clamp(1.8rem, 8vw, 3rem);
+      color: #fff;
+      text-shadow:
+        0 0 10px #ff6b6b,
+        0 0 30px #ff6b6b,
+        0 0 60px #ff6b6b;
+      margin-bottom: 0.8rem;
+      animation: titleGlow 3s ease-in-out infinite;
+      white-space: nowrap;
+    }
+
+    .title p {
+      font-size: clamp(0.8rem, 3.5vw, 1.1rem);
+      color: rgba(255,255,255,0.75);
+      animation: pulse 2s ease-in-out infinite;
+    }
+
+    @keyframes titleGlow {
+      0%, 100% {
+        text-shadow:
+          0 0 10px #ff6b6b,
+          0 0 30px #ff6b6b,
+          0 0 60px #ff6b6b;
+      }
+      33% {
+        text-shadow:
+          0 0 10px #48dbfb,
+          0 0 30px #48dbfb,
+          0 0 60px #48dbfb;
+      }
+      66% {
+        text-shadow:
+          0 0 10px #ff9ff3,
+          0 0 30px #ff9ff3,
+          0 0 60px #ff9ff3;
+      }
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 0.5; }
+      50% { opacity: 1; }
+    }
+
+    .hint {
+      position: fixed;
+      bottom: 15%;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(255, 255, 255, 0.7);
+      font-size: clamp(0.75rem, 3vw, 0.95rem);
+      z-index: 100;
+      animation: hintPulse 2s ease-in-out infinite;
+      pointer-events: none;
+      text-shadow: 0 0 10px rgba(255,255,255,0.5);
+      white-space: nowrap;
+    }
+
+    .hint-icon {
+      font-size: clamp(1.2rem, 5vw, 1.6rem);
+      margin-bottom: 0.4rem;
+      animation: bounce 1s ease-in-out infinite;
+    }
+
+    @keyframes hintPulse {
+      0%, 100% { opacity: 0.5; transform: translateX(-50%) scale(1); }
+      50% { opacity: 1; transform: translateX(-50%) scale(1.05); }
+    }
+
+    @keyframes bounce {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-6px); }
+    }
+
+    .loading {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: #000;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      z-index: 9999;
+      transition: opacity 0.5s;
+    }
+
+    .loading.hide {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .loading-text {
+      color: #fff;
+      font-size: 1.2rem;
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body>
+  <div class="loading" id="loading">
+    <div class="loading-text">✨ 加载中...</div>
+  </div>
+
+  <div class="title" id="title">
+    <h1>✨ 烟花盛典 ✨</h1>
+    <p>点击屏幕绽放烟花</p>
+  </div>
+
+  <canvas id="canvas"></canvas>
+
+  <div class="hint" id="hint">
+    <div class="hint-icon">👆</div>
+    <div>点击任意位置放烟花</div>
+  </div>
+
+  <script>
+    (function() {
+      // 微信环境检测和适配
+      var isWeixin = /MicroMessenger/i.test(navigator.userAgent);
+      var isAndroid = /Android/i.test(navigator.userAgent);
+
+      // 修复微信底部安全区域
+      function fixWeixinSafeArea() {
+        if (isWeixin) {
+          var safeBottom = window.innerHeight > window.screen.height ?
+            (window.screen.height - window.innerHeight) : 0;
+          document.body.style.paddingBottom = safeBottom + 'px';
+        }
+      }
+
+      // 初始化画布
+      var canvas = document.getElementById('canvas');
+      var ctx = canvas.getContext('2d');
+      var title = document.getElementById('title');
+      var hint = document.getElementById('hint');
+      var loading = document.getElementById('loading');
+
+      var width = canvas.width = window.innerWidth;
+      var height = canvas.height = window.innerHeight;
+
+      // 颜色配置
+      var rainbowColors = ['#FF0000', '#FF7F00', '#FFFF00', '#00FF00', '#00FFFF', '#0000FF', '#8B00FF'];
+      var fireworksColors = ['#FF6B6B', '#FF4757', '#FF1744', '#FFA502', '#FF7F50', '#FECA57', '#FFDD59', '#2ED573', '#7BED9F', '#48DBFB', '#0ABDE3', '#1E90FF', '#3742FA', '#5352ED', '#A55EEA', '#9B59B6', '#FD79A8', '#FF9FF3', '#FFFFFF', '#FFD700'];
+      var cloudColors = ['rgba(255,0,0,0.5)', 'rgba(255,127,0,0.5)', 'rgba(255,255,0,0.5)', 'rgba(0,255,0,0.5)', 'rgba(0,255,255,0.5)', 'rgba(0,0,255,0.5)', 'rgba(139,0,255,0.5)'];
+
+      // 工具函数
+      function random(min, max) { return Math.random() * (max - min) + min; }
+      function randomInt(min, max) { return Math.floor(random(min, max + 1)); }
+      function randomColor(colors) { return colors[Math.floor(Math.random() * colors.length)]; }
+
+      // 粒子类
+      function Particle(x, y, color, velocity, life, type) {
+        this.x = x;
+        this.y = y;
+        this.color = color;
+        this.velocity = { x: velocity.x, y: velocity.y };
+        this.life = life;
+        this.maxLife = life;
+        this.type = type || 'explosion';
+        this.alpha = 1;
+        this.decay = random(0.012, 0.022);
+        this.size = random(1.5, 4);
+        this.gravity = 0.06;
+        this.friction = 0.985;
+        this.trail = [];
+        this.sparkle = Math.random() > 0.35;
+        this.wobble = random(-0.5, 0.5);
+      }
+
+      Particle.prototype.update = function() {
+        if (this.sparkle) {
+          this.trail.push({ x: this.x, y: this.y, alpha: this.alpha });
+          if (this.trail.length > 6) this.trail.shift();
+        }
+
+        this.velocity.x += Math.sin(Date.now() * 0.003 + this.wobble) * 0.015;
+        this.velocity.y += this.gravity;
+        this.velocity.x *= this.friction;
+        this.velocity.y *= this.friction;
+
+        this.x += this.velocity.x;
+        this.y += this.velocity.y;
+
+        this.life -= this.decay;
+        this.alpha = Math.max(0, this.life / this.maxLife);
+
+        return this.life > 0;
+      };
+
+      Particle.prototype.draw = function() {
+        ctx.save();
+
+        // 轨迹
+        if (this.sparkle && this.trail.length > 1) {
+          for (var i = 0; i < this.trail.length - 1; i++) {
+            var t = this.trail[i];
+            var nextT = this.trail[i + 1];
+            var trailAlpha = (i / this.trail.length) * this.alpha * 0.35;
+            ctx.beginPath();
+            ctx.moveTo(t.x, t.y);
+            ctx.lineTo(nextT.x, nextT.y);
+            ctx.strokeStyle = this.hexToRgba(this.color, trailAlpha);
+            ctx.lineWidth = this.size * 0.4;
+            ctx.stroke();
+          }
+        }
+
+        // 主体
+        ctx.globalAlpha = this.alpha;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+        ctx.fillStyle = this.color;
+        ctx.shadowBlur = this.type === 'rainbow' ? 22 : 12;
+        ctx.shadowColor = this.color;
+        ctx.fill();
+
+        // 中心亮点
+        if (this.alpha > 0.4) {
+          ctx.beginPath();
+          ctx.arc(this.x, this.y, this.size * 0.3, 0, Math.PI * 2);
+          ctx.fillStyle = '#ffffff';
+          ctx.globalAlpha = this.alpha * 0.7;
+          ctx.fill();
+        }
+
+        ctx.restore();
+      };
+
+      Particle.prototype.hexToRgba = function(hex, alpha) {
+        var r = parseInt(hex.slice(1, 3), 16);
+        var g = parseInt(hex.slice(3, 5), 16);
+        var b = parseInt(hex.slice(5, 7), 16);
+        return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
+      };
+
+      // 火箭类
+      function Rocket(x, targetY) {
+        this.x = x;
+        this.y = height;
+        this.targetY = targetY || height * random(0.18, 0.38);
+        this.velocity = { x: random(-1.2, 1.2), y: random(-15, -11) };
+        this.color = randomColor(fireworksColors);
+        this.trail = [];
+      }
+
+      Rocket.prototype.update = function() {
+        this.trail.push({ x: this.x, y: this.y, alpha: 1 });
+        if (this.trail.length > 10) this.trail.shift();
+        for (var i = 0; i < this.trail.length; i++) { this.trail[i].alpha *= 0.87; }
+
+        this.x += this.velocity.x;
+        this.y += this.velocity.y;
+        this.velocity.y += 0.1;
+
+        if (this.y <= this.targetY) return 'explode';
+        return this.y > height + 30 ? 'dead' : 'alive';
+      };
+
+      Rocket.prototype.draw = function() {
+        ctx.save();
+        for (var i = 0; i < this.trail.length - 1; i++) {
+          var t = this.trail[i];
+          var nextT = this.trail[i + 1];
+          var gradient = ctx.createLinearGradient(t.x, t.y, nextT.x, nextT.y);
+          gradient.addColorStop(0, 'rgba(0,0,0,0)');
+          gradient.addColorStop(1, this.hexToRgba(this.color, t.alpha * 0.7));
+          ctx.beginPath();
+          ctx.moveTo(t.x, t.y);
+          ctx.lineTo(nextT.x, nextT.y);
+          ctx.strokeStyle = gradient;
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+        }
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, 3.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowBlur = 20;
+        ctx.shadowColor = this.color;
+        ctx.fill();
+        ctx.restore();
+      };
+
+      Rocket.prototype.hexToRgba = Particle.prototype.hexToRgba;
+
+      // 烟雾粒子
+      function SmokeParticle(x, y, color, velocity, life) {
+        this.x = x;
+        this.y = y;
+        this.color = color;
+        this.velocity = { x: velocity.x, y: velocity.y };
+        this.life = life;
+        this.maxLife = life;
+        this.alpha = 0.5;
+        this.decay = 0.006;
+        this.size = random(10, 22);
+        this.growth = 0.25;
+      }
+
+      SmokeParticle.prototype.update = function() {
+        this.velocity.y -= 0.008;
+        this.velocity.x *= 0.97;
+        this.x += this.velocity.x;
+        this.y += this.velocity.y;
+        this.size += this.growth;
+        this.life -= this.decay;
+        this.alpha = Math.max(0, (this.life / this.maxLife) * 0.4);
+        return this.life > 0;
+      };
+
+      SmokeParticle.prototype.draw = function() {
+        ctx.save();
+        ctx.globalAlpha = this.alpha;
+        var gradient = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.size);
+        gradient.addColorStop(0, this.color);
+        gradient.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+        ctx.fillStyle = gradient;
+        ctx.fill();
+        ctx.restore();
+      };
+
+      // 爆炸效果
+      function createExplosion(x, y, color) {
+        var particles = [];
+        var count = randomInt(65, 100);
+        for (var i = 0; i < count; i++) {
+          var angle = (Math.PI * 2 / count) * i + random(-0.25, 0.25);
+          var speed = random(3, 11);
+          var velocity = { x: Math.cos(angle) * speed, y: Math.sin(angle) * speed };
+          var life = random(0.4, 0.85);
+          var pColor = Math.random() > 0.28 ? color : randomColor(fireworksColors);
+          particles.push(new Particle(x, y, pColor, velocity, life, 'explosion'));
+        }
+        return particles;
+      }
+
+      function createRingExplosion(x, y, color) {
+        var particles = [];
+        for (var r = 0; r < 3; r++) {
+          var count = randomInt(38, 52);
+          for (var i = 0; i < count; i++) {
+            var angle = (Math.PI * 2 / count) * i;
+            var speed = (r + 1) * random(1.8, 2.8) + random(0, 1);
+            var velocity = { x: Math.cos(angle) * speed, y: Math.sin(angle) * speed };
+            var life = random(0.32, 0.62);
+            var pColor = r % 2 === 0 ? color : randomColor(fireworksColors);
+            particles.push(new Particle(x, y, pColor, velocity, life, 'ring'));
+          }
+        }
+        return particles;
+      }
+
+      function createSparkleExplosion(x, y, color) {
+        var particles = [];
+        var count = randomInt(85, 120);
+        for (var i = 0; i < count; i++) {
+          var angle = random(0, Math.PI * 2);
+          var speed = random(2, 13);
+          var velocity = { x: Math.cos(angle) * speed, y: Math.sin(angle) * speed };
+          var life = random(0.22, 0.72);
+          var pColor = randomColor(fireworksColors);
+          particles.push(new Particle(x, y, pColor, velocity, life, 'sparkle'));
+        }
+        return particles;
+      }
+
+      function createRainbowCloudExplosion(x, y) {
+        var particles = [];
+        // 彩虹七色
+        for (var i = 0; i < 7; i++) {
+          var color = rainbowColors[i];
+          var angle = (Math.PI * 2 / 7) * i;
+          var count = randomInt(16, 22);
+          for (var j = 0; j < count; j++) {
+            var spread = random(-0.35, 0.35);
+            var speed = random(4, 9);
+            var velocity = { x: Math.cos(angle + spread) * speed, y: Math.sin(angle + spread) * speed - 1.2 };
+            var life = random(0.65, 1.05);
+            particles.push(new Particle(x, y, color, velocity, life, 'rainbow'));
+          }
+        }
+        // 内层白光
+        var innerCount = randomInt(32, 50);
+        for (var k = 0; k < innerCount; k++) {
+          var a = random(0, Math.PI * 2);
+          var s = random(2, 6);
+          particles.push(new Particle(x, y, '#FFFFFF', { x: Math.cos(a) * s, y: Math.sin(a) * s }, random(0.35, 0.65), 'rainbow'));
+        }
+        // 烟雾
+        var smokeCount = randomInt(18, 28);
+        for (var m = 0; m < smokeCount; m++) {
+          var ang = random(0, Math.PI * 2);
+          var spd = random(1, 3);
+          particles.push(new SmokeParticle(x, y, cloudColors[m % cloudColors.length], { x: Math.cos(ang) * spd, y: random(-2.5, 0) }, random(0.85, 1.55)));
+        }
+        return particles;
+      }
+
+      function createMeteorExplosion(x, y, color) {
+        var particles = [];
+        var count = randomInt(55, 85);
+        for (var i = 0; i < count; i++) {
+          var angle = random(-Math.PI, 0);
+          var speed = random(3, 11);
+          var velocity = { x: Math.cos(angle) * speed, y: Math.sin(angle) * speed };
+          var life = random(0.45, 0.95);
+          var pColor = Math.random() > 0.45 ? color : '#FFD700';
+          particles.push(new Particle(x, y, pColor, velocity, life, 'meteor'));
+        }
+        return particles;
+      }
+
+      // 游戏状态
+      var rockets = [];
+      var particles = [];
+      var hasInteracted = false;
+      var lastAutoLaunch = 0;
+
+      // 发射烟花
+      function launchFirework(x, y) {
+        if (!hasInteracted) {
+          hasInteracted = true;
+          title.classList.add('fade-out');
+          setTimeout(function() { title.style.display = 'none'; }, 800);
+        }
+
+        var rand = Math.random();
+        var newParticles;
+
+        if (rand < 0.22) {
+          newParticles = createRainbowCloudExplosion(x, y);
+        } else if (rand < 0.42) {
+          newParticles = createRingExplosion(x, y, randomColor(fireworksColors));
+        } else if (rand < 0.62) {
+          newParticles = createExplosion(x, y, randomColor(fireworksColors));
+        } else if (rand < 0.82) {
+          newParticles = createSparkleExplosion(x, y, randomColor(fireworksColors));
+        } else {
+          newParticles = createMeteorExplosion(x, y, randomColor(fireworksColors));
+        }
+
+        particles = particles.concat(newParticles);
+      }
+
+      // 事件处理
+      function handleInteraction(e) {
+        e.preventDefault();
+        var x, y;
+        if (e.type === 'touchstart') {
+          x = e.touches[0].clientX;
+          y = e.touches[0].clientY;
+        } else {
+          x = e.clientX;
+          y = e.clientY;
+        }
+        launchFirework(x, y);
+      }
+
+      canvas.addEventListener('click', handleInteraction);
+      canvas.addEventListener('touchstart', handleInteraction, { passive: false });
+
+      // 自动发射
+      function autoLaunchFirework() {
+        var now = Date.now();
+        if (now - lastAutoLaunch > 550) {
+          var x = random(80, width - 80);
+          var targetY = height * random(0.18, 0.38);
+          rockets.push(new Rocket(x, targetY));
+          lastAutoLaunch = now;
+        }
+      }
+
+      // 动画循环
+      function animate() {
+        ctx.fillStyle = 'rgba(0, 0, 12, 0.18)';
+        ctx.fillRect(0, 0, width, height);
+
+        autoLaunchFirework();
+
+        // 更新火箭
+        rockets = rockets.filter(function(rocket) {
+          var status = rocket.update();
+          rocket.draw();
+
+          if (status === 'explode') {
+            var rand = Math.random();
+            var newParticles;
+            if (rand < 0.28) {
+              newParticles = createRainbowCloudExplosion(rocket.x, rocket.y);
+            } else if (rand < 0.52) {
+              newParticles = createRingExplosion(rocket.x, rocket.y, rocket.color);
+            } else if (rand < 0.76) {
+              newParticles = createExplosion(rocket.x, rocket.y, rocket.color);
+            } else {
+              newParticles = createSparkleExplosion(rocket.x, rocket.y, rocket.color);
+            }
+            particles = particles.concat(newParticles);
+            return false;
+          }
+          return status === 'alive';
+        });
+
+        // 更新粒子
+        particles = particles.filter(function(p) {
+          var alive = p.update();
+          if (alive) p.draw();
+          return alive;
+        });
+
+        requestAnimationFrame(animate);
+      }
+
+      // 窗口调整
+      window.addEventListener('resize', function() {
+        width = canvas.width = window.innerWidth;
+        height = canvas.height = window.innerHeight;
+        fixWeixinSafeArea();
+      });
+
+      // 隐藏loading
+      setTimeout(function() {
+        loading.classList.add('hide');
+      }, 500);
+
+      // 隐藏提示
+      setTimeout(function() {
+        if (hint) {
+          hint.style.transition = 'opacity 1s';
+          hint.style.opacity = '0';
+          setTimeout(function() { if (hint) hint.remove(); }, 1000);
+        }
+      }, 8000);
+
+      // 启动
+      fixWeixinSafeArea();
+      animate();
+    })();
+  </script>
+</body>
+</html>
